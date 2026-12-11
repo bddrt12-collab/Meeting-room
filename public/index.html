@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>จองห้องประชุม</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; background: #f4f5f7; color: #222; }
+  .hidden { display: none !important; }
+  .card { background: #fff; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 24px; }
+  #login { max-width: 360px; margin: 10vh auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 16px; }
+  label { display: block; margin: 12px 0 4px; font-size: .9rem; }
+  input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; }
+  button { padding: 10px 14px; border: 0; border-radius: 8px; font-size: .95rem; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .primary { background: #2563eb; color: #fff; }
+  .secondary { background: #e5e7eb; color: #222; }
+  .danger { background: #fee2e2; color: #b91c1c; padding: 4px 8px; font-size: .8rem; margin-top: 4px; }
+  .row { display: flex; gap: 8px; margin-top: 16px; }
+  .row button { flex: 1; }
+  .error { color: #b91c1c; margin-top: 12px; min-height: 1.2em; font-size: .9rem; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+  header .user { font-weight: 600; }
+  header input { width: auto; }
+  main { padding: 16px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; background: #fff; border-radius: 12px; overflow: hidden; }
+  th, td { border: 1px solid #e5e7eb; padding: 8px; text-align: center; vertical-align: middle; font-size: .9rem; }
+  th { background: #f9fafb; }
+  td.free { color: #15803d; cursor: pointer; }
+  td.free:hover { background: #f0fdf4; }
+  td.past { color: #9ca3af; background: #f9fafb; }
+  td.booked { background: #eff6ff; }
+  td.mine { background: #fef9c3; }
+  .title { font-weight: 600; }
+  .by { font-size: .8rem; color: #555; }
+  #status { padding: 0 16px; color: #b91c1c; min-height: 1.2em; }
+</style>
+</head>
+<body>
+
+<section id="login" class="card hidden">
+  <h1>จองห้องประชุม</h1>
+  <form id="loginForm">
+    <label for="username">ชื่อผู้ใช้</label>
+    <input id="username" autocomplete="username">
+    <label for="password">รหัสผ่าน</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <div class="row">
+      <button type="submit" class="primary" data-action="login">เข้าสู่ระบบ</button>
+      <button type="submit" class="secondary" data-action="register">สมัครสมาชิก</button>
+    </div>
+    <div id="loginError" class="error"></div>
+  </form>
+</section>
+
+<section id="booking" class="hidden">
+  <header>
+    <div>ผู้ใช้: <span id="who" class="user"></span></div>
+    <input type="date" id="date">
+    <button id="logout" class="secondary">ออกจากระบบ</button>
+  </header>
+  <div id="status"></div>
+  <main><table id="grid"></table></main>
+</section>
+
+<script>
+const ROOMS = [1, 2, 3, 4];
+const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16];
+let me = null;
+
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'เกิดข้อผิดพลาด'), { status: res.status });
+  return data;
+}
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function isPast(date, hour) {
+  const t = today();
+  return date < t || (date === t && hour < new Date().getHours());
+}
+
+function show(screen) {
+  $('login').classList.toggle('hidden', screen !== 'login');
+  $('booking').classList.toggle('hidden', screen !== 'booking');
+}
+
+async function start() {
+  try {
+    const { username } = await api('/api/me');
+    enter(username);
+  } catch {
+    show('login');
+  }
+}
+
+function enter(username) {
+  me = username;
+  $('who').textContent = username;
+  if (!$('date').value) $('date').value = today();
+  show('booking');
+  render();
+}
+
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const action = e.submitter?.dataset.action || 'login';
+  const username = $('username').value.trim();
+  const password = $('password').value;
+  $('loginError').textContent = '';
+  if (!username || !password) {
+    $('loginError').textContent = 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน';
+    return;
+  }
+  const buttons = e.target.querySelectorAll('button');
+  buttons.forEach((b) => (b.disabled = true));
+  try {
+    const data = await api(`/api/${action}`, { method: 'POST', body: JSON.stringify({ username, password }) });
+    $('password').value = '';
+    enter(data.username);
+  } catch (err) {
+    $('loginError').textContent = err.message;
+  } finally {
+    buttons.forEach((b) => (b.disabled = false));
+  }
+});
+
+$('logout').addEventListener('click', async () => {
+  await api('/api/logout', { method: 'POST' }).catch(() => {});
+  me = null;
+  show('login');
+});
+
+$('date').addEventListener('change', render);
+
+async function render() {
+  const date = $('date').value;
+  $('status').textContent = '';
+  let bookings = [];
+  try {
+    bookings = await api(`/api/bookings?date=${date}`);
+  } catch (err) {
+    if (err.status === 401) return show('login');
+    $('status').textContent = err.message;
+  }
+  const grid = $('grid');
+  grid.innerHTML = '';
+  const head = grid.insertRow();
+  head.innerHTML = '<th>เวลา</th>' + ROOMS.map((r) => `<th>ห้องประชุม ${r}</th>`).join('');
+  for (const hour of HOURS) {
+    const row = grid.insertRow();
+    const th = document.createElement('th');
+    th.textContent = `${pad(hour)}:00–${pad(hour + 1)}:00`;
+    row.appendChild(th);
+    for (const room of ROOMS) {
+      const cell = row.insertCell();
+      const b = bookings.find((x) => x.roomId === room && x.hour === hour);
+      if (b) {
+        cell.className = b.username === me ? 'booked mine' : 'booked';
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = b.title;
+        const by = document.createElement('div');
+        by.className = 'by';
+        by.textContent = `โดย ${b.username}`;
+        cell.append(title, by);
+        if (b.username === me) {
+          const cancel = document.createElement('button');
+          cancel.className = 'danger';
+          cancel.textContent = 'ยกเลิก';
+          cancel.onclick = () => cancelBooking(b);
+          cell.appendChild(cancel);
+        }
+      } else if (isPast(date, hour)) {
+        cell.className = 'past';
+        cell.textContent = '-';
+      } else {
+        cell.className = 'free';
+        cell.textContent = 'ว่าง';
+        cell.onclick = () => book(room, date, hour);
+      }
+    }
+  }
+}
+
+async function book(roomId, date, hour) {
+  const title = prompt(`หัวข้อการประชุม (ห้องประชุม ${roomId}, ${pad(hour)}:00–${pad(hour + 1)}:00)`);
+  if (title === null) return;
+  if (!title.trim()) return alert('กรุณากรอกหัวข้อการประชุม');
+  try {
+    await api('/api/bookings', { method: 'POST', body: JSON.stringify({ roomId, date, hour, title: title.trim() }) });
+  } catch (err) {
+    alert(err.message);
+  }
+  render();
+}
+
+async function cancelBooking(b) {
+  if (!confirm(`ยืนยันยกเลิกการจอง "${b.title}" ?`)) return;
+  try {
+    await api(`/api/bookings?id=${b.id}`, { method: 'DELETE' });
+  } catch (err) {
+    alert(err.message);
+  }
+  render();
+}
+
+start();
+</script>
+</body>
+</html>
