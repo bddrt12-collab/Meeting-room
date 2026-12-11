@@ -1,6 +1,6 @@
-import { sql, verifyPassword, createSession, send, readBody } from '../lib/db.js';
+import { sql, verifyPassword, createSession, send, readBody, withErrors } from '../lib/db.js';
 
-export default async function handler(req, res) {
+export default withErrors(async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
   const { username = '', password = '' } = readBody(req);
   const name = String(username).trim();
@@ -10,4 +10,4 @@ export default async function handler(req, res) {
   }
   await createSession(res, name);
   send(res, 200, { username: name });
-}
+});

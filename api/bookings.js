@@ -1,8 +1,8 @@
-import { sql, currentUser, bangkokNow, send, readBody } from '../lib/db.js';
+import { sql, currentUser, bangkokNow, send, readBody, withErrors } from '../lib/db.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-export default async function handler(req, res) {
+export default withErrors(async function handler(req, res) {
   const username = await currentUser(req);
   if (!username) return send(res, 401, { error: 'กรุณาเข้าสู่ระบบ' });
 
@@ -45,4 +45,4 @@ export default async function handler(req, res) {
   }
 
   send(res, 405, { error: 'Method not allowed' });
-}
+});
